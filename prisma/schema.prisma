@@ -1,0 +1,370 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+  SUPPORT
+  AUDITOR
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFICATION
+  PHONE_VERIFICATION
+  PASSWORD_RESET
+  LOGIN
+  TRANSACTION
+}
+
+model User {
+  id String @id @default(uuid())
+
+  // ===========================
+  // Internet Banking Identity
+  // ===========================
+
+  firstName String
+  lastName  String
+
+  username String? @unique
+
+  email       String @unique
+  phoneNumber String @unique
+
+  accountNumber String @unique
+
+  // ===========================
+  // Fineract Mapping
+  // ===========================
+
+  clientId         Int
+  savingsAccountId Int
+
+  // ===========================
+  // Authentication
+  // ===========================
+
+  passwordHash String
+
+  role UserRole @default(CUSTOMER)
+
+  // ===========================
+  // Verification
+  // ===========================
+
+  isEmailVerified Boolean @default(false)
+  isPhoneVerified Boolean @default(false)
+
+  // ===========================
+  // Security
+  // ===========================
+
+  isActive Boolean @default(true)
+
+  isLocked Boolean @default(false)
+
+  failedLoginCount Int @default(0)
+
+  failedOtpCount Int @default(0)
+
+  lockUntil DateTime?
+
+  passwordChangedAt DateTime?
+
+  lastPasswordReset DateTime?
+
+  lastLoginAt DateTime?
+
+  lastLoginIp String?
+
+  lastLoginDevice String?
+
+  twoFactorEnabled Boolean @default(false)
+
+  // ===========================
+  // Customer Information
+  // ===========================
+
+  bvn String? @unique
+
+  nin String? @unique
+
+  kycLevel Int @default(0)
+
+  // ===========================
+  // Timestamps
+  // ===========================
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  // ===========================
+  // Relationships
+  // ===========================
+
+  otpCodes OTP[]
+
+  refreshTokens RefreshToken[]
+
+  auditLogs AuditLog[]
+
+  passwordHistory PasswordHistory[]
+
+  devices Device[]
+  Session Session[]
+
+  @@index([clientId])
+  @@index([savingsAccountId])
+}
+
+model OTP {
+  id String @id @default(uuid())
+
+  userId String
+
+  codeHash String
+
+  purpose OtpPurpose
+
+  expiresAt DateTime
+
+  usedAt DateTime?
+
+  attempts Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model RefreshToken {
+  id String @id @default(uuid())
+
+  userId String
+
+  tokenHash String
+
+  familyId String
+
+  deviceName String?
+
+  ipAddress String?
+
+  userAgent String?
+
+  expiresAt DateTime
+
+  revokedAt DateTime?
+
+  replacedByTokenId String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  userId String?
+
+  action String
+
+  severity String @default("INFO")
+
+  entityType String?
+
+  entityId String?
+
+  ipAddress String?
+
+  userAgent String?
+
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([action])
+}
+
+model PasswordHistory {
+  id String @id @default(uuid())
+
+  userId String
+
+  passwordHash String
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PendingEnrollment {
+  id String @id @default(uuid())
+
+  clientId Int
+
+  savingsAccountId Int
+
+  accountNumber String
+
+  firstName String
+
+  lastName String
+
+  email String
+
+  phoneNumber String
+
+  otpHash String
+
+  otpExpiresAt DateTime
+
+  registrationTokenIssuedAt DateTime?
+
+  otpAttempts Int @default(0)
+
+  verifiedAt DateTime?
+
+  expiresAt DateTime @default(dbgenerated("(now() + interval '1 day')"))
+
+  createdAt DateTime @default(now())
+
+  @@index([accountNumber])
+  @@index([email])
+}
+
+model PendingRegistration {
+  id String @id @default(uuid())
+
+  accountNumber String
+
+  customerName String
+
+  email       String
+  phoneNumber String
+
+  otpHash String
+
+  expiresAt DateTime
+
+  verified Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([accountNumber])
+  @@index([email])
+}
+
+model LoginAttempt {
+  id String @id @default(uuid())
+
+  email String?
+
+  phoneNumber String?
+
+  ipAddress String?
+
+  userAgent String?
+
+  deviceFingerprint String?
+
+  country String?
+
+  success Boolean
+
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([phoneNumber])
+}
+
+model Device {
+  id String @id @default(uuid())
+
+  userId String
+
+  deviceId String
+
+  fingerprint String
+
+  deviceName String?
+
+  ipAddress String?
+
+  trusted Boolean @default(false)
+
+  lastSeen DateTime @default(now())
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+}
+
+model IdempotencyKey {
+  id String @id @default(uuid())
+
+  key String @unique
+
+  endpoint String
+
+  userId String?
+
+  requestHash String
+
+  response Json?
+
+  statusCode Int?
+
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([endpoint])
+}
+
+model Session {
+  id String @id @default(uuid())
+
+  userId String
+
+  refreshTokenId String
+
+  deviceId String?
+
+  ipAddress String?
+
+  userAgent String?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+
+  lastActivity DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
